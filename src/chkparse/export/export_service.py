@@ -1,6 +1,6 @@
 import pandas as pd
 
-from .models import Statement
+from ..domain.models import Statement
 
 
 def to_df(statement: Statement) -> pd.DataFrame:
