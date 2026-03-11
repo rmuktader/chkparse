@@ -30,12 +30,11 @@ Requires Python 3.11+.
 ## Quick Start
 
 ```python
-from chkparse import TDCheckingParser
+from chkparse import parse
 
-parser = TDCheckingParser()
-statement = parser.parse("path/to/statement.pdf")
+statement = parse("path/to/statement.pdf")
 
-print(statement.account_suffix)           # "3410"
+print(statement.account_suffix)           # "7410"
 print(statement.statement_period_start)   # datetime.date(2024, 12, 26)
 print(statement.account_summary.ending_balance)  # Decimal('4482.23')
 
@@ -46,10 +45,10 @@ for t in statement.transactions:
 ### Pandas Export
 
 ```python
-from chkparse import TDCheckingParser
-from chkparse.export import to_df
+from chkparse import parse
+from chkparse.export.export_service import to_df
 
-statement = TDCheckingParser().parse("path/to/statement.pdf")
+statement = parse("path/to/statement.pdf")
 df = to_df(statement)
 
 print(df.dtypes)
@@ -65,10 +64,10 @@ print(df.dtypes)
 ## Error Handling
 
 ```python
-from chkparse import TDCheckingParser, BalanceMismatchError, DataIntegrityError
+from chkparse import parse, BalanceMismatchError, DataIntegrityError
 
 try:
-    statement = TDCheckingParser().parse("path/to/statement.pdf")
+    statement = parse("path/to/statement.pdf")
 except BalanceMismatchError as e:
     print(e)
 except DataIntegrityError as e:

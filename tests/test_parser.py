@@ -5,9 +5,17 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from chkparse import TDCheckingParser, BalanceMismatchError, DataIntegrityError
-from chkparse.models import AccountSummary, TransactionType
-from chkparse.parser import _parse_amount, _parse_posting_date, _parse_period, _validate_balance
+from chkparse import (
+    parse,
+    BalanceMismatchError,
+    DataIntegrityError,
+    ParserFactory,
+    TDBusinessCheckingParser,
+)
+from chkparse.domain.models import AccountSummary, TransactionType
+from chkparse.domain.validators import calculate_balance, validate_balance
+from chkparse.infrastructure.text_normalizer import parse_amount, parse_posting_date
+from chkparse.parsers.td_business import TDBusinessCheckingParser
 
 PDF_PATH = Path("/Users/rmuktader/Statements/View PDF Statement_2025-01-25.pdf")
 
@@ -18,39 +26,41 @@ PDF_PATH = Path("/Users/rmuktader/Statements/View PDF Statement_2025-01-25.pdf")
 
 class TestParseAmount:
     def test_plain(self):
-        assert _parse_amount("3,000.00") == Decimal("3000.00")
+        assert parse_amount("3,000.00") == Decimal("3000.00")
 
     def test_no_comma(self):
-        assert _parse_amount("128.93") == Decimal("128.93")
+        assert parse_amount("128.93") == Decimal("128.93")
 
     def test_zero(self):
-        assert _parse_amount("0.00") == Decimal("0.00")
+        assert parse_amount("0.00") == Decimal("0.00")
 
     def test_invalid_raises(self):
         with pytest.raises(DataIntegrityError):
-            _parse_amount("not-a-number")
+            parse_amount("not-a-number")
 
 
 class TestParsePostingDate:
     def test_standard(self):
-        assert _parse_posting_date("01/25", 2025, 1) == date(2025, 1, 25)
+        assert parse_posting_date("01/25", 2025, 1) == date(2025, 1, 25)
 
     def test_year_boundary_dec_in_jan_period(self):
         # Period ends Jan 2025, transaction in Dec → prior year
-        assert _parse_posting_date("12/27", 2025, 1) == date(2024, 12, 27)
+        assert parse_posting_date("12/27", 2025, 1) == date(2024, 12, 27)
 
     def test_no_boundary_needed(self):
-        assert _parse_posting_date("08/25", 2025, 8) == date(2025, 8, 25)
+        assert parse_posting_date("08/25", 2025, 8) == date(2025, 8, 25)
 
 
 class TestParsePeriod:
     def test_standard(self):
-        start, end = _parse_period("Dec262024-Jan252025")
+        parser = TDBusinessCheckingParser()
+        start, end = parser.parse_period("Dec262024-Jan252025")
         assert start == date(2024, 12, 26)
         assert end   == date(2025, 1, 25)
 
     def test_same_year(self):
-        start, end = _parse_period("Jul262024-Aug252024")
+        parser = TDBusinessCheckingParser()
+        start, end = parser.parse_period("Jul262024-Aug252024")
         assert start == date(2024, 7, 26)
         assert end   == date(2024, 8, 25)
 
@@ -70,11 +80,11 @@ class TestValidateBalance:
         return AccountSummary(**defaults)
 
     def test_valid_passes(self):
-        _validate_balance(self._summary())  # no exception
+        validate_balance(self._summary())  # no exception
 
     def test_mismatch_raises(self):
         with pytest.raises(BalanceMismatchError):
-            _validate_balance(self._summary(ending_balance=Decimal("9999.99")))
+            validate_balance(self._summary(ending_balance=Decimal("9999.99")))
 
 
 # ---------------------------------------------------------------------------
@@ -83,7 +93,26 @@ class TestValidateBalance:
 
 @pytest.fixture(scope="module")
 def statement():
-    return TDCheckingParser().parse(str(PDF_PATH))
+    return parse(str(PDF_PATH))
+
+
+class TestAPI:
+    """Test main parse() API and factory."""
+    
+    def test_parse_function(self):
+        statement = parse(str(PDF_PATH))
+        assert statement.account_suffix == "7410"
+        assert statement.account_summary.ending_balance == Decimal("4482.23")
+    
+    def test_factory_detects_td(self):
+        parser = ParserFactory.create_parser(str(PDF_PATH))
+        assert isinstance(parser, TDBusinessCheckingParser)
+    
+    def test_explicit_parser(self):
+        # Can still use explicit parser if needed
+        parser = TDBusinessCheckingParser()
+        statement = parser.parse(str(PDF_PATH))
+        assert statement.account_suffix == "7410"
 
 
 class TestStatementMetadata:
@@ -167,16 +196,16 @@ class TestTransactions:
 
 class TestDataFrameExport:
     def test_returns_dataframe(self, statement):
-        from chkparse.export import to_df
+        from chkparse.export.export_service import to_df
         df = to_df(statement)
         assert isinstance(df, pd.DataFrame)
 
     def test_posting_date_dtype(self, statement):
-        from chkparse.export import to_df
+        from chkparse.export.export_service import to_df
         df = to_df(statement)
         assert pd.api.types.is_datetime64_any_dtype(df["posting_date"])
 
     def test_columns(self, statement):
-        from chkparse.export import to_df
+        from chkparse.export.export_service import to_df
         df = to_df(statement)
         assert set(df.columns) == {"posting_date", "description", "amount", "transaction_type", "serial_number"}

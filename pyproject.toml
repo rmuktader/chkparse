@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "chkparse"
-version = "0.1.0"
-description = "Parse checking account PDF statements into structured financial data. Currently supports TD Business Convenience Plus."
+version = "1.0.0"
+description = "Parse checking account PDF statements into structured financial data. Extensible multi-bank support with Strategy Pattern."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
